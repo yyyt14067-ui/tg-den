@@ -67,14 +67,20 @@
 
   <section id="channels" hidden>
     <h1>Каналы</h1>
-    <p>В скобках название группы, под ним каналы по одному в строке. Можно вставить и блок news_groups из config.json.</p>
     <form id="channels-form">
-      <label>Список<textarea id="groups" rows="14" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="[группа_1]&#10;канал_1&#10;канал_2&#10;&#10;[группа_2]&#10;канал_3"></textarea></label>
+      <label>Новости: в скобках название группы, под ним каналы<textarea id="groups" rows="12" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="[группа_1]&#10;канал_1&#10;канал_2&#10;&#10;[группа_2]&#10;канал_3"></textarea></label>
+      <label>Мемы: каналы по одному в строке<textarea id="memes" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="канал_1&#10;канал_2"></textarea></label>
+      <label>Свой канал, куда пересылать мемы<input id="target" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="https://t.me/+…"></label>
       <button type="submit">Сохранить</button>
     </form>
   </section>
 
   <section id="main" hidden>
+    <fieldset id="modes" aria-label="Что сделать">
+      <label><input type="radio" name="mode" value="news" checked>Новости</label>
+      <label><input type="radio" name="mode" value="memes">Мемы</label>
+      <label><input type="radio" name="mode" value="delete">Удалить мемы</label>
+    </fieldset>
     <header>
       <button type="button" id="prev" aria-label="Предыдущий месяц">‹</button>
       <h1 id="month"></h1>

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dayBounds, dayPosts, formatGroups, parseGroups, pool, renderGroup } from '../src/core.js'
+import {
+  batches, dayBounds, dayPosts, formatGroups, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
+} from '../src/core.js'
 
 const day = new Date(2026, 11, 28)
 const [start, end] = dayBounds(day)
@@ -9,7 +11,7 @@ const msg = (id, hours, text = '', type = null, album = null) =>
 
 // Поддельный канал: отдаёт страницы от новых к старым, как Telegram
 const history = all => async ({ limit, offset }) => {
-  const list = all.filter(m => (offset.id ? m.id < offset.id : m.date < offset.date * 1000)).sort((a, b) => b.id - a.id)
+  const list = all.filter(m => (!offset || (offset.id ? m.id < offset.id : m.date < offset.date * 1000))).sort((a, b) => b.id - a.id)
   const page = list.slice(0, limit)
   if (page.length) page.next = { id: page.at(-1).id, date: Math.floor(page.at(-1).date / 1000) }
   return page
@@ -49,7 +51,10 @@ test('список каналов: строки, ссылки, config.json бе�
   assert.deepEqual(parseGroups(cfg), { x: ['abcd'] })
   assert.deepEqual(parseGroups('"news_groups": {"x": ["abcd"]},'), { x: ['abcd'] })
   assert.throws(() => parseGroups('плохое-имя'))
-  assert.throws(() => parseGroups(''))
+  assert.deepEqual(parseGroups('[пусто]\n'), {})
+  assert.deepEqual(parseList('["memes_a", "memes_b",\n"Memes_A"],'), ['memes_a', 'memes_b'])
+  assert.equal(parseTarget('"https://t.me/+Ab-c_1",'), 'https://t.me/+Ab-c_1')
+  assert.equal(parseTarget('@my_channel'), 'my_channel')
 })
 
 test('pool держит не больше 4 задач и сохраняет порядок', async () => {
@@ -59,4 +64,27 @@ test('pool держит не больше 4 задач и сохраняет п�
   }), 4)
   assert.equal(max, 4)
   assert.deepEqual(out, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+})
+
+const meme = (id, key, text = '', type = 'photo') => ({ ...msg(id, 1, text, type), media: { type, id: key } })
+
+test('мемы: повторы, реклама и посты без медиа не пересылаются', () => {
+  const { plan, repeats, ads } = planMemes([
+    { ch: 'a', posts: [[meme(1, 10), meme(2, 11)], [msg(3, 1, 'текст')], [meme(4, 12, 'erid: 1')], [meme(5, 13, 't.me/+x')], [meme(6, 14, '', 'sticker')]] },
+    { ch: 'b', posts: [[meme(1, 10)], [meme(2, 99)], [meme(3, 20, '', 'video')]] },
+  ], ['99'])
+  assert.deepEqual(plan.map(p => p.posts.map(x => x.map(m => m.id))), [[[1, 2], [5]], [[3]]])
+  assert.deepEqual([repeats, ads], [2, 1])
+})
+
+test('пачки не больше 100 и не рвут альбомы', () => {
+  const posts = [60, 40, 3].map(n => Array.from({ length: n }, (_, i) => ({ id: i })))
+  assert.deepEqual(batches(posts).map(b => [b.ids.length, b.posts]), [[100, 2], [3, 1]])
+})
+
+test('свой канал читается до начала дня включительно', async () => {
+  const all = Array.from({ length: 250 }, (_, i) => ({ ...meme(i + 1, i + 1), date: new Date(+start + (i - 20) * 60e3) }))
+  const found = await mediaSince(history(all), start)
+  assert.equal(found.length, 230)
+  assert.equal(Math.min(...found.map(x => x.id)), 21)
 })

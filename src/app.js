@@ -1,15 +1,21 @@
-import { dayPosts, formatGroups, isoDay, parseGroups, pool, renderGroup } from './core.js'
+import {
+  batches, dayBounds, dayPosts, formatGroups, isoDay, mediaKeys, mediaSince, parseGroups, parseList, parseTarget,
+  planMemes, pool, renderGroup,
+} from './core.js'
 import { connect } from './telegram.js'
 import * as vault from './vault.js'
 
 const $ = id => document.getElementById(id)
 const MONTHS = 'Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ')
 const LOCK_AFTER = 30 * 60_000
+const ACTIONS = { news: 'Выгрузить', memes: 'Переслать мемы', delete: 'Удалить мемы' }
+const sleep = ms => new Promise(done => setTimeout(done, ms))
 
 let box = null // открытое хранилище
 let tg = null
 let busy = false
 let files = []
+let mode = 'news'
 let selected = new Date()
 let shown = new Date(selected.getFullYear(), selected.getMonth(), 1)
 
@@ -24,6 +30,11 @@ const ERRORS = {
   USERNAME_NOT_OCCUPIED: 'такого канала нет',
   USERNAME_INVALID: 'неверное имя канала',
   CHANNEL_PRIVATE: 'канал закрыт для тебя',
+  CHAT_FORWARDS_RESTRICTED: 'канал запрещает пересылку, пропускаю',
+  CHAT_WRITE_FORBIDDEN: 'нет права писать в свой канал',
+  CHAT_ADMIN_REQUIRED: 'в своём канале нужны права администратора',
+  MESSAGE_DELETE_FORBIDDEN: 'нет права удалять в своём канале',
+  INVITE_HASH_EXPIRED: 'ссылка на свой канал больше не действует',
 }
 const explain = e => ERRORS[e?.text] ?? e?.text ?? e?.message ?? String(e)
 
@@ -124,18 +135,27 @@ async function finishLogin() {
 
 // ---------- каналы ----------
 function showMain() {
-  if (!Object.keys(box.data.groups).length) return showChannels()
+  const { groups, memes = [] } = box.data
+  if (!Object.keys(groups).length && !memes.length) return showChannels()
   screen('main')
   draw()
 }
 
 function showChannels() {
   $('groups').value = formatGroups(box.data.groups)
+  $('memes').value = (box.data.memes ?? []).join('\n')
+  $('target').value = box.data.target ?? ''
   screen('channels')
 }
 
 onSubmit('channels-form', async () => {
-  box.data.groups = parseGroups($('groups').value)
+  const groups = parseGroups($('groups').value)
+  const memes = parseList($('memes').value)
+  const target = parseTarget($('target').value)
+  if (!Object.keys(groups).length && !memes.length) throw new Error('Добавь хотя бы один канал')
+  if (memes.length && !target) throw new Error('Укажи свой канал, куда пересылать мемы')
+  if (memes.some(ch => ch.toLowerCase() === target.toLowerCase())) throw new Error('Свой канал не может быть и источником мемов')
+  Object.assign(box.data, { groups, memes, target })
   await box.save()
   showMain()
 })
@@ -159,7 +179,7 @@ function draw() {
     b.onclick = () => { selected = day; draw() }
     return b
   }))
-  $('run').textContent = `Выгрузить за ${selected.toLocaleDateString('ru', { day: 'numeric', month: 'long' })}`
+  $('run').textContent = `${ACTIONS[mode]} за ${selected.toLocaleDateString('ru', { day: 'numeric', month: 'long' })}`
 }
 function shift(n) {
   shown = new Date(shown.getFullYear(), shown.getMonth() + n, 1)
@@ -180,10 +200,100 @@ async function readChannel(name, day) {
   }
 }
 
+// Читает каналы по 4 сразу. Канал с ошибкой не мешает остальным.
+async function readAll(names, day, describe) {
+  $('progress').max = names.length
+  $('progress').value = 0
+  $('progress').hidden = false
+  let failed = 0
+  const parts = await pool(names.map(ch => async () => {
+    let posts = []
+    try {
+      posts = await readChannel(ch, day)
+      log(`${ch}: ${describe(posts)}`)
+    } catch (e) {
+      failed++
+      log(`${ch}: ОШИБКА ${explain(e)}`)
+    }
+    $('progress').value++
+    return { ch, posts }
+  }), 4)
+  return { parts, failed }
+}
+
+const countMemes = posts => `мемов ${posts.filter(p => mediaKeys(p).length).length}`
+
+async function exportNews(day) {
+  const { groups } = box.data
+  if (!Object.keys(groups).length) throw new Error('сначала добавь каналы новостей: кнопка «Каналы»')
+  const names = [...new Set(Object.values(groups).flat())]
+  const { parts, failed } = await readAll(names, day, posts => `постов ${posts.length}`)
+  for (const [g, list] of Object.entries(groups)) {
+    const items = parts.filter(p => list.includes(p.ch)).flatMap(({ ch, posts }) => posts.map(post => ({ ch, post })))
+    const { text, count, ads } = renderGroup(items)
+    const name = `${g.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${isoDay(day)}`
+    if (count) files.push({ name, text })
+    card(g, count, ads, count ? files.at(-1) : null)
+  }
+  $('share-all').hidden = files.length < 2 || !navigator.share
+  return failed
+}
+
+// Мемы источников за день и то, что уже лежит в своём канале
+async function memesOf(day) {
+  const { memes = [], target, peers } = box.data
+  if (!memes.length || !target) throw new Error('сначала добавь каналы мемов и свой канал: кнопка «Каналы»')
+  const own = await tg.target(target, peers)
+  const { parts, failed } = await readAll(memes, day, countMemes)
+  log('Смотрю, что уже есть в твоём канале…')
+  // пересланное не может быть старше начала этого дня
+  const have = await mediaSince(params => tg.history(own, params), dayBounds(day)[0])
+  return { own, parts, have, failed }
+}
+
+async function forwardMemes(day) {
+  let { own, parts, have, failed } = await memesOf(day)
+  const { plan, repeats, ads } = planMemes(parts, have.map(x => x.key))
+  const work = plan.map(({ ch, posts }) => ({ ch, list: batches(posts) })).filter(x => x.list.length)
+  $('progress').max = Math.max(1, work.reduce((n, x) => n + x.list.length, 0))
+  $('progress').value = 0
+  let sent = 0
+  for (const { ch, list } of work) {
+    const from = await tg.channel(ch, box.data.peers)
+    for (const { ids, posts } of list) {
+      try { await tg.forward(from, own, ids) } catch (e) {
+        if (e?.text !== 'CHAT_FORWARDS_RESTRICTED') throw e
+        failed++
+        log(`${ch}: ${explain(e)}`)
+        break
+      }
+      sent += posts
+      $('progress').value++
+      log(`${ch}: переслано ${posts}`)
+      await sleep(2000) // не слать без пауз
+    }
+  }
+  $('progress').value = $('progress').max
+  log(`Переслано ${sent}, уже было ${repeats}, рекламы пропущено ${ads}`)
+  return failed
+}
+
+async function deleteMemes(day) {
+  const { own, parts, have, failed } = await memesOf(day)
+  const wanted = new Set(parts.flatMap(p => p.posts.flatMap(mediaKeys)))
+  const ids = have.filter(x => wanted.has(x.key)).map(x => x.id)
+  if (!ids.length) log('В твоём канале нет мемов за этот день')
+  else if (confirm(`Удалить из твоего канала сообщений: ${ids.length}? Отменить нельзя.`)) {
+    for (let i = 0; i < ids.length; i += 100) await tg.remove(own, ids.slice(i, i + 100))
+    log(`Удалено сообщений: ${ids.length}`)
+  } else log('Ничего не удалено')
+  return failed
+}
+
 async function run() {
   if (busy) return
   busy = true
-  $('run').disabled = $('to-channels').disabled = $('logout').disabled = true
+  setBusy(true)
   $('log').replaceChildren()
   $('results').replaceChildren()
   $('share-all').hidden = true
@@ -194,34 +304,9 @@ async function run() {
   }, 20_000)
   const wake = await navigator.wakeLock?.request('screen').catch(() => null) // не гасить экран
   try {
-    const { groups, peers } = box.data
-    const before = Object.keys(peers).length
-    const pairs = Object.entries(groups).flatMap(([g, list]) => list.map(ch => ({ g, ch })))
-    $('progress').max = pairs.length
-    $('progress').value = 0
-    $('progress').hidden = false
-    let failed = 0
-    const parts = await pool(pairs.map(({ g, ch }) => async () => {
-      let posts = []
-      try {
-        posts = await readChannel(ch, day)
-        log(`${ch}: постов ${posts.length}`)
-      } catch (e) {
-        failed++
-        log(`${ch}: ОШИБКА ${explain(e)}`)
-      }
-      $('progress').value++
-      return posts.map(post => ({ g, ch, post }))
-    }), 4)
-    if (Object.keys(peers).length !== before) await box.save()
-    const all = parts.flat()
-    for (const g of Object.keys(groups)) {
-      const { text, count, ads } = renderGroup(all.filter(x => x.g === g))
-      const name = `${g.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${isoDay(day)}`
-      if (count) files.push({ name, text })
-      card(g, count, ads, count ? files.at(-1) : null)
-    }
-    $('share-all').hidden = files.length < 2 || !navigator.share
+    const before = Object.keys(box.data.peers).length
+    const failed = await { news: exportNews, memes: forwardMemes, delete: deleteMemes }[mode](day)
+    if (Object.keys(box.data.peers).length !== before) await box.save()
     log(failed ? `Готово, но каналов с ошибкой: ${failed}` : 'Готово')
   } catch (e) {
     log(`ОШИБКА ${explain(e)}`)
@@ -229,8 +314,12 @@ async function run() {
     clearTimeout(hint)
     wake?.release().catch(() => {})
     busy = false
-    $('run').disabled = $('to-channels').disabled = $('logout').disabled = false
+    setBusy(false)
   }
+}
+
+function setBusy(on) {
+  for (const id of ['run', 'to-channels', 'logout', 'modes']) $(id).disabled = on
 }
 
 function card(title, count, ads, file) {
@@ -303,6 +392,7 @@ document.addEventListener('visibilitychange', () => {
 $('prev').onclick = () => shift(-1)
 $('next').onclick = () => shift(1)
 $('run').onclick = run
+$('modes').onchange = e => { mode = e.target.value; draw() }
 $('share-all').onclick = () => share(files).catch(e => { if (e.name !== 'AbortError') log(`ОШИБКА ${explain(e)}`) })
 $('to-channels').onclick = showChannels
 $('lock').onclick = () => location.reload()

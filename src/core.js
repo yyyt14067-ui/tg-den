@@ -1,5 +1,7 @@
 // Логика без интерфейса: дни, альбомы, фильтр, текст файлов. Перенесено из tg.py.
 export const AD = /промокод|розіграш|розігру|розыгрыш|за підписк|t\.me\/\+/i
+// Для мемов отдельно: подписи вида t.me/+... там бывают в каждом посте
+const AD_MEMES = /промокод|розіграш|розыгрыш|#реклама|(^|[^a-z0-9_])erid([^a-z0-9_]|$)/i
 
 const two = n => String(n).padStart(2, '0')
 export const isoDay = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
@@ -68,19 +70,81 @@ export function renderGroup(items) {
   return { text: blocks.join(''), count: blocks.length, ads }
 }
 
+// Номера фото и видео поста. У пересланной копии они те же, по ним находятся повторы.
+export const mediaKeys = post => post
+  .filter(m => m.media?.type === 'photo' || m.media?.type === 'video').map(m => String(m.media.id))
+
+// Что пересылать. parts: [{ch, posts}] -> {plan: [{ch, posts}], repeats, ads}
+export function planMemes(parts, already) {
+  const known = new Set(already)
+  let repeats = 0, ads = 0
+  const plan = parts.map(({ ch, posts }) => ({ ch, posts: posts.filter(post => {
+    const keys = mediaKeys(post)
+    if (!keys.length) return false
+    if (AD_MEMES.test(post.map(m => m.text).join('\n'))) { ads++; return false }
+    if (keys.every(k => known.has(k))) { repeats++; return false }
+    keys.forEach(k => known.add(k))
+    return true
+  }) }))
+  return { plan, repeats, ads }
+}
+
+// Пачки не больше size сообщений (предел Telegram), альбомы не разрываются
+export function batches(posts, size = 100) {
+  const out = []
+  for (const post of posts) {
+    const ids = post.map(m => m.id)
+    const last = out.at(-1)
+    if (last && last.ids.length + ids.length <= size) { last.ids.push(...ids); last.posts++ }
+    else out.push({ ids, posts: 1 })
+  }
+  return out
+}
+
+// Сообщения с фото и видео в своём канале, начиная с даты: [{id, key}]
+export async function mediaSince(getHistory, start) {
+  const found = []
+  let offset
+  while (true) {
+    const page = await getHistory({ limit: 100, offset })
+    for (const m of page) if (m.date >= start) for (const key of mediaKeys([m])) found.push({ id: m.id, key })
+    if (!page.length || page.at(-1).date < start || !page.next || page.next.id === offset?.id) return found
+    offset = page.next
+  }
+}
+
 const channelName = raw => raw.trim().replace(/^(https?:\/\/)?t\.me\/(s\/)?/i, '').replace(/^@/, '').replace(/[/?].*$/, '')
+
+function addChannel(list, raw) {
+  const ch = channelName(raw)
+  if (!ch) return
+  if (!/^[a-z][a-z0-9_]{3,31}$/i.test(ch)) throw new Error(`Не похоже на имя канала: ${raw.trim()}`)
+  if (!list.some(x => x.toLowerCase() === ch.toLowerCase())) list.push(ch)
+}
+
+// Каналы мемов: по одному в строке, через запятую или в кавычках, как в config.json
+export function parseList(input) {
+  const list = []
+  for (const raw of input.split(/[\s,"'\[\]]+/)) addChannel(list, raw)
+  return list
+}
+
+// Свой канал: ссылка-приглашение t.me/+... или имя публичного канала
+export function parseTarget(input) {
+  const text = input.trim().replace(/^["']|["'],?$/g, '')
+  if (!text) return ''
+  const invite = text.match(/t\.me\/(?:\+|joinchat\/)([\w-]+)/i)
+  if (invite) return `https://t.me/+${invite[1]}`
+  const list = parseList(text)
+  if (list.length !== 1) throw new Error('Свой канал: вставь одну ссылку или имя')
+  return list[0]
+}
 
 // Список каналов: строки «[группа]» и каналы под ними, либо блок news_groups из config.json.
 // Из config.json берутся только каналы, ключи игнорируются.
 export function parseGroups(input) {
   const groups = {}
-  const add = (g, raw) => {
-    const ch = channelName(raw)
-    if (!ch) return
-    if (!/^[a-z][a-z0-9_]{3,31}$/i.test(ch)) throw new Error(`Не похоже на имя канала: ${raw.trim()}`)
-    const list = groups[g] ??= []
-    if (!list.some(x => x.toLowerCase() === ch.toLowerCase())) list.push(ch)
-  }
+  const add = (g, raw) => addChannel(groups[g] ??= [], raw)
   const text = input.trim()
   if (text.startsWith('{') || text.startsWith('"news_groups"')) {
     let data
@@ -97,7 +161,7 @@ export function parseGroups(input) {
       else for (const ch of line.split(/[\s,]+/)) add(g, ch)
     }
   }
-  if (!Object.keys(groups).length) throw new Error('Добавь хотя бы один канал')
+  for (const g in groups) if (!groups[g].length) delete groups[g]
   return groups
 }
 

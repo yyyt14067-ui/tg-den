@@ -32,6 +32,18 @@ export function connect({ apiId, apiHash, onWait }) {
       cache[name] = [peer.channelId, peer.accessHash.toString()]
       return peer
     },
+    // Свой канал для мемов: по ссылке-приглашению или имени
+    async target(name, cache) {
+      if (!name.includes('/+')) return this.channel(name, cache)
+      if (!cache[name]) {
+        const { inputPeer } = await client.getChat(name)
+        if (inputPeer._ !== 'inputPeerChannel') throw new Error('свой канал: это не канал')
+        cache[name] = [inputPeer.channelId, inputPeer.accessHash.toString()]
+      }
+      return this.channel(name, cache)
+    },
+    forward: (from, to, ids) => client.forwardMessagesById({ fromChatId: from, toChatId: to, messages: ids }),
+    remove: (peer, ids) => client.deleteMessagesById(peer, ids),
     history: (peer, params) => client.getHistory(peer, params),
   }
 }
