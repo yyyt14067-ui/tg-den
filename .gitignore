@@ -1,0 +1,9 @@
+node_modules/
+# Личное: никогда не должно попасть в репозиторий
+config.json
+*.session
+*.session-journal
+state.db
+export/
+.env
+*.zip

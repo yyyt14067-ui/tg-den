@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self'; manifest-src 'self'; connect-src 'self' wss://pluto.web.telegram.org wss://venus.web.telegram.org wss://aurora.web.telegram.org wss://vesta.web.telegram.org wss://flora.web.telegram.org; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141715" media="(prefers-color-scheme: dark)">
+<title>TG за день</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <section id="create" hidden>
+    <h1>TG за день</h1>
+    <p>Придумай пароль для этого приложения. Им шифруются вход в Telegram и список каналов. Забытый пароль восстановить нельзя, придётся войти заново.</p>
+    <form id="create-form">
+      <label>Новый пароль, от 10 символов<input id="new-password" type="password" autocomplete="new-password" required></label>
+      <label>Ещё раз<input id="new-password2" type="password" autocomplete="new-password" required></label>
+      <button type="submit">Дальше</button>
+    </form>
+  </section>
+
+  <section id="unlock" hidden>
+    <h1>TG за день</h1>
+    <form id="unlock-form">
+      <label>Пароль приложения<input id="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Открыть</button>
+    </form>
+    <button type="button" id="forgot" class="quiet">Забыл пароль: стереть данные</button>
+  </section>
+
+  <section id="keys" hidden>
+    <h1>Вход в Telegram</h1>
+    <p>Ключи с my.telegram.org. Они уходят только в Telegram.</p>
+    <form id="keys-form">
+      <label>api_id<input id="api-id" inputmode="numeric" autocomplete="off" required></label>
+      <label>api_hash<input id="api-hash" type="password" autocomplete="off" required></label>
+      <label>Телефон<input id="phone" type="tel" autocomplete="tel" placeholder="+380…" required></label>
+      <button type="submit">Получить код</button>
+    </form>
+  </section>
+
+  <section id="code" hidden>
+    <h1>Код входа</h1>
+    <p id="code-hint"></p>
+    <form id="code-form">
+      <label>Код<input id="login-code" inputmode="numeric" autocomplete="one-time-code" required></label>
+      <button type="submit">Войти</button>
+    </form>
+  </section>
+
+  <section id="cloud" hidden>
+    <h1>Облачный пароль</h1>
+    <p>Это пароль двухэтапной проверки Telegram. Он не сохраняется.</p>
+    <form id="cloud-form">
+      <label>Пароль Telegram<input id="cloud-password" type="password" autocomplete="off" required></label>
+      <button type="submit">Войти</button>
+    </form>
+  </section>
+
+  <section id="channels" hidden>
+    <h1>Каналы</h1>
+    <p>В скобках название группы, под ним каналы по одному в строке. Можно вставить и блок news_groups из config.json.</p>
+    <form id="channels-form">
+      <label>Список<textarea id="groups" rows="14" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="[группа_1]&#10;канал_1&#10;канал_2&#10;&#10;[группа_2]&#10;канал_3"></textarea></label>
+      <button type="submit">Сохранить</button>
+    </form>
+  </section>
+
+  <section id="main" hidden>
+    <header>
+      <button type="button" id="prev" aria-label="Предыдущий месяц">‹</button>
+      <h1 id="month"></h1>
+      <button type="button" id="next" aria-label="Следующий месяц">›</button>
+    </header>
+    <div class="week" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+    <div id="days"></div>
+    <button type="button" id="run" class="primary"></button>
+    <progress id="progress" hidden></progress>
+    <div id="results"></div>
+    <button type="button" id="share-all" class="primary" hidden>Поделиться всеми файлами</button>
+    <div id="log" role="log"></div>
+    <footer>
+      <button type="button" id="to-channels">Каналы</button>
+      <button type="button" id="lock">Заблокировать</button>
+      <button type="button" id="logout">Выйти и стереть всё</button>
+    </footer>
+  </section>
+
+  <p id="error" role="alert"></p>
+</main>
+</body>
+</html>
