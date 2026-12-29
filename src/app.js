@@ -15,7 +15,6 @@ let box = null // открытое хранилище
 let tg = null
 let busy = false
 let files = []
-let mode = 'news'
 let selected = new Date()
 let shown = new Date(selected.getFullYear(), selected.getMonth(), 1)
 
@@ -161,6 +160,9 @@ onSubmit('channels-form', async () => {
 })
 
 // ---------- календарь ----------
+// Режим читается с экрана: браузер может восстановить выбор после обновления страницы
+const currentMode = () => document.querySelector('[name=mode]:checked').value
+
 function draw() {
   const today = new Date()
   $('month').textContent = `${MONTHS[shown.getMonth()]} ${shown.getFullYear()}`
@@ -179,7 +181,7 @@ function draw() {
     b.onclick = () => { selected = day; draw() }
     return b
   }))
-  $('run').textContent = `${ACTIONS[mode]} за ${selected.toLocaleDateString('ru', { day: 'numeric', month: 'long' })}`
+  $('run').textContent = `${ACTIONS[currentMode()]} за ${selected.toLocaleDateString('ru', { day: 'numeric', month: 'long' })}`
 }
 function shift(n) {
   shown = new Date(shown.getFullYear(), shown.getMonth() + n, 1)
@@ -305,7 +307,7 @@ async function run() {
   const wake = await navigator.wakeLock?.request('screen').catch(() => null) // не гасить экран
   try {
     const before = Object.keys(box.data.peers).length
-    const failed = await { news: exportNews, memes: forwardMemes, delete: deleteMemes }[mode](day)
+    const failed = await { news: exportNews, memes: forwardMemes, delete: deleteMemes }[currentMode()](day)
     if (Object.keys(box.data.peers).length !== before) await box.save()
     log(failed ? `Готово, но каналов с ошибкой: ${failed}` : 'Готово')
   } catch (e) {
@@ -392,7 +394,7 @@ document.addEventListener('visibilitychange', () => {
 $('prev').onclick = () => shift(-1)
 $('next').onclick = () => shift(1)
 $('run').onclick = run
-$('modes').onchange = e => { mode = e.target.value; draw() }
+$('modes').onchange = draw
 $('share-all').onclick = () => share(files).catch(e => { if (e.name !== 'AbortError') log(`ОШИБКА ${explain(e)}`) })
 $('to-channels').onclick = showChannels
 $('lock').onclick = () => location.reload()
