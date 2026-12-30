@@ -15,18 +15,20 @@ export function connect({ apiId, apiHash, onWait }) {
     logLevel: 1, // только ошибки
     initConnectionOptions: { deviceModel: 'TG за день (браузер)' },
     network: { middlewares: networkMiddlewares.basic({
-      floodWaiter: { maxWait: 600_000, onBeforeWait: (_, seconds) => onWait(seconds) },
+      // store: false, чтобы о каждом ожидании сообщалось на экран. Дольше 2 минут не ждём, а показываем ошибку
+      floodWaiter: { maxWait: 120_000, store: false, onBeforeWait: (_, seconds) => onWait(seconds) },
     }) },
   })
 
   return {
+    closed: false,
     restore: session => client.importSession(session, true),
     session: () => client.exportSession(),
     sendCode: phone => client.sendCode({ phone }),
     signIn: (phone, phoneCodeHash, phoneCode) => client.signIn({ phone, phoneCodeHash, phoneCode }),
     checkPassword: password => client.checkPassword(password),
     logOut: () => client.logOut(),
-    close: () => client.destroy(),
+    close() { this.closed = true; return client.destroy() },
 
     // Адрес канала запоминается, чтобы не искать его каждый раз: поиск Telegram ограничивает строже всего
     async channel(name, cache) {
