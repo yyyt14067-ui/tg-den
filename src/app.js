@@ -267,34 +267,27 @@ async function forwardMemes(day) {
   const newIds = []
   const waitsBefore = waits
   let sent = 0
-  for (let i = 0; i < queue.length;) {
-    // Telegram попросил паузу: дальше осторожно, по одному запросу
-    const calm = waits > waitsBefore
-    const part = queue.slice(i, i + (calm ? 1 : 10))
-    i += part.length
-    const work = part.filter(x => !blocked.has(x.ch))
-    const peers = await Promise.all(work.map(x => tg.channel(x.ch, box.data.peers)))
-    const results = await Promise.allSettled(work.map((x, n) => tg.forward(peers[n], own, x.ids)))
-    let fatal = null
-    results.forEach((r, n) => {
-      const { ch, posts } = work[n]
-      if (r.status === 'fulfilled') {
-        sent += posts
-        newIds.push(...r.value)
-        if (!timeline) log(`${ch}: переслано ${posts}`)
-      } else if (r.reason?.text !== 'CHAT_FORWARDS_RESTRICTED') fatal ??= r.reason
-      else if (!blocked.has(ch)) {
-        failed++
-        blocked.add(ch)
-        log(`${ch}: ${explain(r.reason)}`)
+  for (const { ch, ids, posts } of queue) {
+    $('progress').value++
+    if (blocked.has(ch)) continue
+    // Строго по одному: иначе после просьбы подождать следующие запросы обгоняют отложенный
+    try {
+      newIds.push(...await tg.forward(await tg.channel(ch, box.data.peers), own, ids))
+    } catch (e) {
+      if (e?.text !== 'CHAT_FORWARDS_RESTRICTED') {
+        log(`Успел переслать ${sent}. Запусти этот день ещё раз, дойдёт только остаток`)
+        throw e
       }
-    })
-    $('progress').value = i
-    if (fatal) {
-      log(`Успел переслать ${sent}. Запусти этот день ещё раз, дойдёт только остаток`)
-      throw fatal
+      failed++
+      blocked.add(ch)
+      log(`${ch}: ${explain(e)}`)
+      continue
     }
-    if (calm) await sleep(1000)
+    sent += posts
+    if (!timeline) log(`${ch}: переслано ${posts}`)
+    // Без пауз, пока Telegram не попросит. После каждой просьбы идём чуть медленнее
+    const gap = Math.min(600, (waits - waitsBefore) * 150)
+    if (gap) await sleep(gap)
   }
   if (timeline && newIds.length) {
     const breaks = disorder(newIds)

@@ -47,12 +47,11 @@ export function connect({ apiId, apiHash, onWait }) {
       }
       return this.channel(name, cache)
     },
-    // chainId: Telegram выполняет такие запросы строго по очереди, поэтому ответа можно не ждать.
-    // Возвращает номера новых сообщений.
+    // Возвращает номера новых сообщений
     async forward(from, to, ids) {
       const res = await client.call({
         _: 'messages.forwardMessages', fromPeer: from, toPeer: to, id: ids, randomId: ids.map(randomLong),
-      }, { chainId: 'forward' })
+      })
       return (res.updates ?? []).filter(u => u._ === 'updateNewChannelMessage').map(u => u.message.id)
     },
     remove: (peer, ids) => client.deleteMessagesById(peer, ids),
