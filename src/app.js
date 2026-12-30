@@ -1,5 +1,5 @@
 import {
-  batches, dayBounds, dayPosts, formatGroups, isoDay, mediaKeys, mediaSince, parseGroups, parseList, parseTarget,
+  byTime, dayBounds, dayPosts, formatGroups, forwardQueue, isoDay, mediaKeys, mediaSince, parseGroups, parseList, parseTarget,
   planMemes, pool, renderGroup,
 } from './core.js'
 import { connect } from './telegram.js'
@@ -14,7 +14,6 @@ const sleep = ms => new Promise(done => setTimeout(done, ms))
 let box = null // открытое хранилище
 let tg = null
 let busy = false
-let files = []
 let selected = new Date()
 let shown = new Date(selected.getFullYear(), selected.getMonth(), 1)
 
@@ -181,6 +180,7 @@ function draw() {
     b.onclick = () => { selected = day; draw() }
     return b
   }))
+  $('order').hidden = currentMode() !== 'memes'
   $('run').textContent = `${ACTIONS[currentMode()]} за ${selected.toLocaleDateString('ru', { day: 'numeric', month: 'long' })}`
 }
 function shift(n) {
@@ -230,14 +230,14 @@ async function exportNews(day) {
   if (!Object.keys(groups).length) throw new Error('сначала добавь каналы новостей: кнопка «Каналы»')
   const names = [...new Set(Object.values(groups).flat())]
   const { parts, failed } = await readAll(names, day, posts => `постов ${posts.length}`)
+  const sections = [], info = []
   for (const [g, list] of Object.entries(groups)) {
     const items = parts.filter(p => list.includes(p.ch)).flatMap(({ ch, posts }) => posts.map(post => ({ ch, post })))
     const { text, count, ads } = renderGroup(items)
-    const name = `${g.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_${isoDay(day)}`
-    if (count) files.push({ name, text })
-    card(g, count, ads, count ? files.at(-1) : null)
+    if (count) sections.push(`# ${g} (постов: ${count})\n\n${text}`)
+    info.push(`${g}: ${count}` + (ads ? `, рекламы пропущено ${ads}` : ''))
   }
-  $('share-all').hidden = files.length < 2 || !navigator.share
+  showFile(info, sections.length ? { name: `Новости_${isoDay(day)}.txt`, text: sections.join('\n') } : null)
   return failed
 }
 
@@ -255,27 +255,33 @@ async function memesOf(day) {
 
 async function forwardMemes(day) {
   let { own, parts, have, failed } = await memesOf(day)
-  const { plan, repeats, ads } = planMemes(parts, have.map(x => x.key))
-  const work = plan.map(({ ch, posts }) => ({ ch, list: batches(posts) })).filter(x => x.list.length)
-  $('progress').max = Math.max(1, work.reduce((n, x) => n + x.list.length, 0))
+  const timeline = $('order').querySelector(':checked').value === 'time'
+  const { plan, repeats, ads } = planMemes(timeline ? byTime(parts) : parts, have.map(x => x.key))
+  const queue = forwardQueue(plan)
+  $('progress').max = Math.max(1, queue.length)
   $('progress').value = 0
+  log(`Запросов к Telegram: ${queue.length}`)
+  const began = Date.now()
+  const blocked = new Set()
   let sent = 0
-  for (const { ch, list } of work) {
-    const from = await tg.channel(ch, box.data.peers)
-    for (const { ids, posts } of list) {
-      try { await tg.forward(from, own, ids) } catch (e) {
-        if (e?.text !== 'CHAT_FORWARDS_RESTRICTED') throw e
-        failed++
-        log(`${ch}: ${explain(e)}`)
-        break
+  for (const { ch, ids, posts } of queue) {
+    $('progress').value++
+    if (blocked.has(ch)) continue
+    try { await tg.forward(await tg.channel(ch, box.data.peers), own, ids) } catch (e) {
+      if (e?.text !== 'CHAT_FORWARDS_RESTRICTED') {
+        log(`Успел переслать ${sent}. Запусти этот день ещё раз, дойдёт только остаток`)
+        throw e
       }
-      sent += posts
-      $('progress').value++
-      log(`${ch}: переслано ${posts}`)
-      await sleep(2000) // не слать без пауз
+      failed++
+      blocked.add(ch)
+      log(`${ch}: ${explain(e)}`)
+      continue
     }
+    sent += posts
+    if (!timeline) log(`${ch}: переслано ${posts}`)
+    await sleep(timeline ? 300 : 2000) // не слать без пауз
   }
-  $('progress').value = $('progress').max
+  log(`Пересылка заняла ${Math.round((Date.now() - began) / 1000)} с`)
   log(`Переслано ${sent}, уже было ${repeats}, рекламы пропущено ${ads}`)
   return failed
 }
@@ -298,8 +304,6 @@ async function run() {
   setBusy(true)
   $('log').replaceChildren()
   $('results').replaceChildren()
-  $('share-all').hidden = true
-  files = []
   const day = selected
   const hint = setTimeout(() => {
     if (!$('progress').value) log('Telegram пока не отвечает. Проверь интернет, я продолжаю пробовать…')
@@ -321,16 +325,18 @@ async function run() {
 }
 
 function setBusy(on) {
-  for (const id of ['run', 'to-channels', 'logout', 'modes']) $(id).disabled = on
+  for (const id of ['run', 'to-channels', 'logout', 'modes', 'order']) $(id).disabled = on
 }
 
-function card(title, count, ads, file) {
+function showFile(lines, file) {
   const el = document.createElement('article')
   const head = document.createElement('h3')
-  head.textContent = title
-  const info = document.createElement('p')
-  info.textContent = `Постов: ${count}` + (ads ? `, рекламы пропущено: ${ads}` : '')
-  el.append(head, info)
+  head.textContent = file ? file.name : 'Новостей за этот день нет'
+  el.append(head, ...lines.map(line => {
+    const p = document.createElement('p')
+    p.textContent = line
+    return p
+  }))
   if (file) {
     const row = document.createElement('div')
     row.className = 'row'
@@ -343,7 +349,7 @@ function card(title, count, ads, file) {
       }
       row.append(b)
     }
-    if (navigator.share) button('Поделиться', () => share([file]))
+    if (navigator.share) button('Поделиться', () => share(file))
     button('Скачать', () => download(file))
     button('Копировать', async b => {
       await navigator.clipboard.writeText(file.text)
@@ -355,19 +361,23 @@ function card(title, count, ads, file) {
   $('results').append(el)
 }
 
-async function share(list) {
-  // .md принимают не все браузеры, .txt принимают почти все
-  for (const [ext, type] of [['md', 'text/markdown'], ['txt', 'text/plain']]) {
-    const data = { files: list.map(f => new File([f.text], `${f.name}.${ext}`, { type })) }
-    if (navigator.canShare?.(data)) return navigator.share(data)
+async function share(file) {
+  // Только .txt: файлы .md Chrome отклоняет с ошибкой Permission denied
+  const data = { files: [new File([file.text], file.name, { type: 'text/plain' })] }
+  try {
+    if (!navigator.canShare?.(data)) throw new DOMException('', 'NotAllowedError')
+    await navigator.share(data)
+  } catch (e) {
+    if (e.name !== 'NotAllowedError') throw e
+    download(file)
+    log('Браузер не дал поделиться, поэтому файл скачан')
   }
-  throw new Error('этот браузер не умеет делиться файлами, нажми «Скачать»')
 }
 
 function download(file) {
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([file.text], { type: 'text/markdown' }))
-  a.download = `${file.name}.md`
+  a.href = URL.createObjectURL(new Blob([file.text], { type: 'text/plain' }))
+  a.download = file.name
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
 }
@@ -395,7 +405,6 @@ $('prev').onclick = () => shift(-1)
 $('next').onclick = () => shift(1)
 $('run').onclick = run
 $('modes').onchange = draw
-$('share-all').onclick = () => share(files).catch(e => { if (e.name !== 'AbortError') log(`ОШИБКА ${explain(e)}`) })
 $('to-channels').onclick = showChannels
 $('lock').onclick = () => location.reload()
 $('logout').onclick = logout

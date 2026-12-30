@@ -89,6 +89,22 @@ export function planMemes(parts, already) {
   return { plan, repeats, ads }
 }
 
+// Посты всех каналов в общем порядке публикации
+export const byTime = parts => parts
+  .flatMap(({ ch, posts }) => posts.map(post => ({ ch, posts: [post] })))
+  .sort((a, b) => a.posts[0][0].date - b.posts[0][0].date)
+
+// Очередь запросов: соседние посты одного канала идут вместе -> [{ch, ids, posts}]
+export function forwardQueue(plan) {
+  const runs = []
+  for (const { ch, posts } of plan) {
+    if (!posts.length) continue
+    if (runs.at(-1)?.ch === ch) runs.at(-1).posts.push(...posts)
+    else runs.push({ ch, posts: [...posts] })
+  }
+  return runs.flatMap(({ ch, posts }) => batches(posts).map(b => ({ ch, ...b })))
+}
+
 // Пачки не больше size сообщений (предел Telegram), альбомы не разрываются
 export function batches(posts, size = 100) {
   const out = []

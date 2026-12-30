@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  batches, dayBounds, dayPosts, formatGroups, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
+  batches, byTime, dayBounds, dayPosts, formatGroups, forwardQueue, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
 } from '../src/core.js'
 
 const day = new Date(2026, 11, 28)
@@ -87,4 +87,13 @@ test('свой канал читается до начала дня включи
   const found = await mediaSince(history(all), start)
   assert.equal(found.length, 230)
   assert.equal(Math.min(...found.map(x => x.id)), 21)
+})
+
+test('пересылка по времени: каналы чередуются, соседние посты идут вместе', () => {
+  const at = (id, key, hour) => [{ ...meme(id, key), date: new Date(+start + hour * 3600e3) }]
+  const parts = [{ ch: 'a', posts: [at(1, 1, 1), at(2, 2, 2), at(3, 3, 5)] }, { ch: 'b', posts: [at(7, 4, 3), at(8, 1, 4)] }]
+  assert.deepEqual(forwardQueue(planMemes(byTime(parts), []).plan),
+    [{ ch: 'a', ids: [1, 2], posts: 2 }, { ch: 'b', ids: [7], posts: 1 }, { ch: 'a', ids: [3], posts: 1 }])
+  assert.deepEqual(forwardQueue(planMemes(parts, []).plan),
+    [{ ch: 'a', ids: [1, 2, 3], posts: 3 }, { ch: 'b', ids: [7], posts: 1 }])
 })

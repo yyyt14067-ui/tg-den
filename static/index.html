@@ -76,10 +76,14 @@
   </section>
 
   <section id="main" hidden>
-    <fieldset id="modes" aria-label="Что сделать">
+    <fieldset id="modes" class="switch" aria-label="Что сделать">
       <label><input type="radio" name="mode" value="news" checked>Новости</label>
       <label><input type="radio" name="mode" value="memes">Мемы</label>
       <label><input type="radio" name="mode" value="delete">Удалить мемы</label>
+    </fieldset>
+    <fieldset id="order" class="switch" aria-label="Порядок пересылки" hidden>
+      <label><input type="radio" name="order" value="fast" checked>Быстро, по каналам</label>
+      <label><input type="radio" name="order" value="time">По времени</label>
     </fieldset>
     <header>
       <button type="button" id="prev" aria-label="Предыдущий месяц">‹</button>
@@ -91,7 +95,6 @@
     <button type="button" id="run" class="primary"></button>
     <progress id="progress" hidden></progress>
     <div id="results"></div>
-    <button type="button" id="share-all" class="primary" hidden>Поделиться всеми файлами</button>
     <div id="log" role="log"></div>
     <footer>
       <button type="button" id="to-channels">Каналы</button>
