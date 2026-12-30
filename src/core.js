@@ -71,8 +71,13 @@ export function renderGroup(items) {
 }
 
 // Номера фото и видео поста. У пересланной копии они те же, по ним находятся повторы.
+// Номер берётся из raw: у видео в библиотеке нет своего поля id.
 export const mediaKeys = post => post
-  .filter(m => m.media?.type === 'photo' || m.media?.type === 'video').map(m => String(m.media.id))
+  .filter(m => m.media?.type === 'photo' || m.media?.type === 'video').map(m => {
+    const id = m.media.raw?.id
+    if (id == null) throw new Error('не удалось узнать номер фото или видео')
+    return String(id)
+  })
 
 // Что пересылать. parts: [{ch, posts}] -> {plan: [{ch, posts}], repeats, ads}
 export function planMemes(parts, already) {

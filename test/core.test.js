@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { Photo, Video } from '@mtcute/core'
 import {
-  batches, byTime, dayBounds, dayPosts, disorder, formatGroups, forwardQueue, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
+  batches, byTime, dayBounds, dayPosts, disorder, formatGroups, forwardQueue, mediaKeys, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
 } from '../src/core.js'
 
 const day = new Date(2026, 11, 28)
@@ -66,7 +67,7 @@ test('pool держит не больше 4 задач и сохраняет п�
   assert.deepEqual(out, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
 })
 
-const meme = (id, key, text = '', type = 'photo') => ({ ...msg(id, 1, text, type), media: { type, id: key } })
+const meme = (id, key, text = '', type = 'photo') => ({ ...msg(id, 1, text, type), media: { type, raw: { id: key } } })
 
 test('мемы: повторы, реклама и посты без медиа не пересылаются', () => {
   const { plan, repeats, ads } = planMemes([
@@ -101,4 +102,13 @@ test('пересылка по времени: каналы чередуются,
 test('сбой порядка заметен', () => {
   assert.equal(disorder([1, 2, 5, 9]), 0)
   assert.equal(disorder([1, 5, 2, 9, 3]), 2)
+})
+
+test('у настоящих фото и видео библиотеки номера разные', () => {
+  const attr = { _: 'documentAttributeVideo', duration: 1, w: 1, h: 1 }
+  const video = id => new Video({ _: 'document', id, mimeType: 'video/mp4', attributes: [attr] }, attr)
+  const photo = id => new Photo({ _: 'photo', id, sizes: [{ _: 'photoSize', type: 'x', w: 1, h: 1, size: 1 }] })
+  const post = [video(1), video(2), photo(3)].map(media => ({ media }))
+  assert.deepEqual(mediaKeys(post), ['1', '2', '3'])
+  assert.throws(() => mediaKeys([{ media: { type: 'video' } }]))
 })

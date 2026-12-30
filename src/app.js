@@ -311,7 +311,7 @@ async function forwardMemes(tg, day) {
   const blocked = new Set()
   const newIds = []
   const waitsBefore = waits
-  let sent = 0
+  let sent = 0, asked = 0
   for (const { ch, ids, posts } of queue) {
     $('progress').value++
     stage = `Пересылаю ${$('progress').value} из ${queue.length}`
@@ -331,11 +331,13 @@ async function forwardMemes(tg, day) {
       continue
     }
     sent += posts
+    asked += ids.length
     if (!timeline) log(`${ch}: переслано ${posts}`)
     // Без пауз, пока Telegram не попросит. После каждой просьбы идём чуть медленнее
     const gap = Math.min(600, (waits - waitsBefore) * 150)
     if (gap) await sleep(gap)
   }
+  if (newIds.length < asked) log(`Telegram принял ${newIds.length} из ${asked} фото и видео`)
   if (timeline && newIds.length) {
     const breaks = disorder(newIds)
     log(breaks ? `Порядок сбился, мест: ${breaks}` : 'Порядок по времени верный')
