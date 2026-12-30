@@ -2,6 +2,11 @@
 import { MemoryStorage, TelegramClient, networkMiddlewares } from '@mtcute/web'
 import Long from 'long'
 
+const randomLong = () => {
+  const [low, high] = crypto.getRandomValues(new Int32Array(2))
+  return new Long(low, high)
+}
+
 export function connect({ apiId, apiHash, onWait }) {
   const client = new TelegramClient({
     apiId, apiHash,
@@ -42,7 +47,14 @@ export function connect({ apiId, apiHash, onWait }) {
       }
       return this.channel(name, cache)
     },
-    forward: (from, to, ids) => client.forwardMessagesById({ fromChatId: from, toChatId: to, messages: ids }),
+    // chainId: Telegram выполняет такие запросы строго по очереди, поэтому ответа можно не ждать.
+    // Возвращает номера новых сообщений.
+    async forward(from, to, ids) {
+      const res = await client.call({
+        _: 'messages.forwardMessages', fromPeer: from, toPeer: to, id: ids, randomId: ids.map(randomLong),
+      }, { chainId: 'forward' })
+      return (res.updates ?? []).filter(u => u._ === 'updateNewChannelMessage').map(u => u.message.id)
+    },
     remove: (peer, ids) => client.deleteMessagesById(peer, ids),
     history: (peer, params) => client.getHistory(peer, params),
   }

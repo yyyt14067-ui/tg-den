@@ -89,6 +89,9 @@ export function planMemes(parts, already) {
   return { plan, repeats, ads }
 }
 
+// Сколько раз номера идут не по возрастанию, то есть порядок сбился
+export const disorder = ids => ids.filter((id, i) => i && id < ids[i - 1]).length
+
 // Посты всех каналов в общем порядке публикации
 export const byTime = parts => parts
   .flatMap(({ ch, posts }) => posts.map(post => ({ ch, posts: [post] })))

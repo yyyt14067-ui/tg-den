@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  batches, byTime, dayBounds, dayPosts, formatGroups, forwardQueue, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
+  batches, byTime, dayBounds, dayPosts, disorder, formatGroups, forwardQueue, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
 } from '../src/core.js'
 
 const day = new Date(2026, 11, 28)
@@ -96,4 +96,9 @@ test('пересылка по времени: каналы чередуются,
     [{ ch: 'a', ids: [1, 2], posts: 2 }, { ch: 'b', ids: [7], posts: 1 }, { ch: 'a', ids: [3], posts: 1 }])
   assert.deepEqual(forwardQueue(planMemes(parts, []).plan),
     [{ ch: 'a', ids: [1, 2, 3], posts: 3 }, { ch: 'b', ids: [7], posts: 1 }])
+})
+
+test('сбой порядка заметен', () => {
+  assert.equal(disorder([1, 2, 5, 9]), 0)
+  assert.equal(disorder([1, 5, 2, 9, 3]), 2)
 })

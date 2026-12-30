@@ -1,5 +1,5 @@
 import {
-  byTime, dayBounds, dayPosts, formatGroups, forwardQueue, isoDay, mediaKeys, mediaSince, parseGroups, parseList, parseTarget,
+  byTime, dayBounds, dayPosts, disorder, formatGroups, forwardQueue, isoDay, mediaKeys, mediaSince, parseGroups, parseList, parseTarget,
   planMemes, pool, renderGroup,
 } from './core.js'
 import { connect } from './telegram.js'
@@ -14,6 +14,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms))
 let box = null // открытое хранилище
 let tg = null
 let busy = false
+let waits = 0 // сколько раз Telegram просил подождать
 let selected = new Date()
 let shown = new Date(selected.getFullYear(), selected.getMonth(), 1)
 
@@ -66,7 +67,7 @@ const orSilent = (promise, seconds) => Promise.race([promise, new Promise((_, no
 
 const open = () => connect({
   apiId: box.data.apiId, apiHash: box.data.apiHash,
-  onWait: s => log(`Telegram просит подождать ${s} с, жду…`),
+  onWait: s => { waits++; log(`Telegram просит подождать ${s} с, жду…`) },
 })
 
 // ---------- вход ----------
@@ -263,25 +264,43 @@ async function forwardMemes(day) {
   log(`Запросов к Telegram: ${queue.length}`)
   const began = Date.now()
   const blocked = new Set()
+  const newIds = []
+  const waitsBefore = waits
   let sent = 0
-  for (const { ch, ids, posts } of queue) {
-    $('progress').value++
-    if (blocked.has(ch)) continue
-    try { await tg.forward(await tg.channel(ch, box.data.peers), own, ids) } catch (e) {
-      if (e?.text !== 'CHAT_FORWARDS_RESTRICTED') {
-        log(`Успел переслать ${sent}. Запусти этот день ещё раз, дойдёт только остаток`)
-        throw e
+  for (let i = 0; i < queue.length;) {
+    // Telegram попросил паузу: дальше осторожно, по одному запросу
+    const calm = waits > waitsBefore
+    const part = queue.slice(i, i + (calm ? 1 : 10))
+    i += part.length
+    const work = part.filter(x => !blocked.has(x.ch))
+    const peers = await Promise.all(work.map(x => tg.channel(x.ch, box.data.peers)))
+    const results = await Promise.allSettled(work.map((x, n) => tg.forward(peers[n], own, x.ids)))
+    let fatal = null
+    results.forEach((r, n) => {
+      const { ch, posts } = work[n]
+      if (r.status === 'fulfilled') {
+        sent += posts
+        newIds.push(...r.value)
+        if (!timeline) log(`${ch}: переслано ${posts}`)
+      } else if (r.reason?.text !== 'CHAT_FORWARDS_RESTRICTED') fatal ??= r.reason
+      else if (!blocked.has(ch)) {
+        failed++
+        blocked.add(ch)
+        log(`${ch}: ${explain(r.reason)}`)
       }
-      failed++
-      blocked.add(ch)
-      log(`${ch}: ${explain(e)}`)
-      continue
+    })
+    $('progress').value = i
+    if (fatal) {
+      log(`Успел переслать ${sent}. Запусти этот день ещё раз, дойдёт только остаток`)
+      throw fatal
     }
-    sent += posts
-    if (!timeline) log(`${ch}: переслано ${posts}`)
-    await sleep(timeline ? 300 : 2000) // не слать без пауз
+    if (calm) await sleep(1000)
   }
-  log(`Пересылка заняла ${Math.round((Date.now() - began) / 1000)} с`)
+  if (timeline && newIds.length) {
+    const breaks = disorder(newIds)
+    log(breaks ? `Порядок сбился, мест: ${breaks}` : 'Порядок по времени верный')
+  }
+  log(`Пересылка заняла ${((Date.now() - began) / 1000).toFixed(1)} с`)
   log(`Переслано ${sent}, уже было ${repeats}, рекламы пропущено ${ads}`)
   return failed
 }
