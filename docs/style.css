@@ -45,3 +45,4 @@ footer button { flex: 1 1 auto; font-size: 14px }
 #status { margin: 8px 0 0; font-size: 14px }
 #status:empty { display: none }
 #stop { margin-top: 4px; color: var(--bad) }
+#version { margin: 20px 0 0; font-size: 12px; text-align: center }

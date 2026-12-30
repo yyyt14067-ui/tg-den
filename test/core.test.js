@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Photo, Video } from '@mtcute/core'
+import { Document, Photo, Video } from '@mtcute/core'
 import {
   batches, byTime, dayBounds, dayPosts, disorder, formatGroups, forwardQueue, mediaKeys, mediaSince, parseGroups, parseList, parseTarget, planMemes, pool, renderGroup,
 } from '../src/core.js'
@@ -110,5 +110,7 @@ test('у настоящих фото и видео библиотеки номе
   const photo = id => new Photo({ _: 'photo', id, sizes: [{ _: 'photoSize', type: 'x', w: 1, h: 1, size: 1 }] })
   const post = [video(1), video(2), photo(3)].map(media => ({ media }))
   assert.deepEqual(mediaKeys(post), ['1', '2', '3'])
+  const file = (id, mimeType) => ({ media: new Document({ _: 'document', id, mimeType, attributes: [] }) })
+  assert.deepEqual(mediaKeys([file(4, 'video/mp4'), file(5, 'application/pdf'), file(6, 'image/png')]), ['4', '6'])
   assert.throws(() => mediaKeys([{ media: { type: 'video' } }]))
 })

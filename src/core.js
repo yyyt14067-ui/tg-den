@@ -44,9 +44,9 @@ export async function dayPosts(getHistory, day) {
 }
 
 function mediaLabel(post) {
-  const photos = post.filter(m => m.media?.type === 'photo').length
+  const photos = post.filter(m => mediaKind(m) === 'photo').length
   const labels = photos ? [`фото: ${photos}`] : []
-  if (post.some(m => m.media?.type === 'video')) labels.push('есть видео')
+  if (post.some(m => mediaKind(m) === 'video')) labels.push('есть видео')
   return labels.join(', ')
 }
 
@@ -70,14 +70,22 @@ export function renderGroup(items) {
   return { text: blocks.join(''), count: blocks.length, ads }
 }
 
+// 'photo', 'video' или null. Бывает, что картинку или ролик отправляют файлом.
+export function mediaKind(m) {
+  const type = m.media?.type
+  if (type === 'photo' || type === 'video') return type
+  if (type !== 'document') return null
+  const mime = m.media.mimeType ?? ''
+  return mime.startsWith('video/') ? 'video' : mime.startsWith('image/') ? 'photo' : null
+}
+
 // Номера фото и видео поста. У пересланной копии они те же, по ним находятся повторы.
 // Номер берётся из raw: у видео в библиотеке нет своего поля id.
-export const mediaKeys = post => post
-  .filter(m => m.media?.type === 'photo' || m.media?.type === 'video').map(m => {
-    const id = m.media.raw?.id
-    if (id == null) throw new Error('не удалось узнать номер фото или видео')
-    return String(id)
-  })
+export const mediaKeys = post => post.filter(mediaKind).map(m => {
+  const id = m.media.raw?.id
+  if (id == null) throw new Error('не удалось узнать номер фото или видео')
+  return String(id)
+})
 
 // Что пересылать. parts: [{ch, posts}] -> {plan: [{ch, posts}], repeats, ads}
 export function planMemes(parts, already) {

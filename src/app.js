@@ -1,5 +1,5 @@
 import {
-  byTime, dayBounds, dayPosts, disorder, formatGroups, forwardQueue, isoDay, mediaKeys, mediaSince, parseGroups, parseList, parseTarget,
+  byTime, dayBounds, dayPosts, disorder, formatGroups, forwardQueue, isoDay, mediaKeys, mediaKind, mediaSince, parseGroups, parseList, parseTarget,
   planMemes, pool, renderGroup,
 } from './core.js'
 import { connect } from './telegram.js'
@@ -267,7 +267,11 @@ async function readAll(tg, names, day, describe) {
   return { parts, failed }
 }
 
-const countMemes = posts => `мемов ${posts.filter(p => mediaKeys(p).length).length}`
+function countMemes(posts) {
+  const kinds = posts.flat().map(mediaKind)
+  const n = kind => kinds.filter(k => k === kind).length
+  return `мемов ${posts.filter(p => p.some(mediaKind)).length} (фото ${n('photo')}, видео ${n('video')})`
+}
 
 async function exportNews(tg, day) {
   const { groups } = box.data
@@ -474,6 +478,16 @@ $('forgot').onclick = () => {
   vault.wipe()
   location.reload()
 }
+
+// Браузер до 10 минут держит старую страницу. Сверяемся с сайтом и, если вышла новая версия, открываем её.
+const version = new URL(import.meta.url).searchParams.get('v') ?? ''
+$('version').textContent = version && `Версия ${version.slice(0, 6)}`
+async function update() {
+  const html = await (await fetch('./', { cache: 'no-store' })).text()
+  const fresh = html.match(/app\.js\?v=([0-9a-f]+)/)?.[1]
+  if (fresh && version && fresh !== version && !box && new URL(location).searchParams.get('v') !== fresh) location.replace(`./?v=${fresh}`)
+}
+update().catch(() => {}) // без интернета работаем с тем, что есть
 
 if (window.top !== window.self) document.body.textContent = 'Страница не работает внутри чужого сайта.'
 else if (!window.crypto?.subtle) $('error').textContent = 'Открой страницу по https.'
